@@ -1,0 +1,106 @@
+# Managed by AI Automation (gh-v1) — Selenium Java (GitHub Actions)
+name: Selenium Java (GitHub Actions)
+run-name: "AI-TCG ${{ inputs.runLabel }} [${{ inputs.correlationId }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      testFiles:
+        description: 'Comma-separated test filenames'
+        required: true
+        type: string
+      runLabel:
+        description: 'Safe display label'
+        required: false
+        default: 'batch'
+        type: string
+      correlationId:
+        description: 'Run correlation token'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+          cache-dependency-path: 'generated_scripts/pom.xml'
+      - name: Run Selenium Java Tests (Isolated)
+        working-directory: 'generated_scripts'
+        env:
+          TEST_FILES: ${{ inputs.testFiles }}
+          SCRIPTS_DIR: generated_scripts
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+        run: |
+          set -euo pipefail
+          rm -rf artifacts isolated_batch run.log
+          mkdir -p artifacts isolated_batch/src/test/java/generated
+          cp pom.xml isolated_batch/
+          IFS=',' read -r -a RAW_FILES <<< "${TEST_FILES}"
+          CLASSES=()
+          for f in "${RAW_FILES[@]}"; do
+            f="$(echo "$f" | xargs)"
+            [[ -n "$f" ]] || continue
+            if [[ ! "$f" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.java$ ]]; then
+              echo "Rejected unsafe Java filename: $f" >&2
+              exit 1
+            fi
+            cp "$f" "isolated_batch/src/test/java/generated/$f"
+            cls="${f%.java}"
+            sed -i '/^package /d' "isolated_batch/src/test/java/generated/$f"
+            sed -i '1i package generated;' "isolated_batch/src/test/java/generated/$f"
+            sed -i "s|public class [A-Za-z0-9_]*|public class ${cls}|" "isolated_batch/src/test/java/generated/$f"
+            CLASSES+=("generated.${cls}")
+          done
+          if [[ ${#CLASSES[@]} -eq 0 ]]; then echo 'No Java files provided'; exit 1; fi
+          TEST_EXPR="$(IFS=','; echo "${CLASSES[*]}")"
+          EXIT_CODE=0
+          (cd isolated_batch && mvn -B test -Dtest="${TEST_EXPR}" -Dsurefire.rerunFailingTestsCount=1 -Dmaven.test.failure.ignore=false) 2>&1 | tee run.log || EXIT_CODE=$?
+          find isolated_batch/target/surefire-reports -name 'TEST-*.xml' -exec cp {} artifacts/ \; 2>/dev/null || true
+          find isolated_batch/screenshots -name '*.png' -exec cp {} artifacts/ \; 2>/dev/null || true
+          [ -f run.log ] && cp run.log artifacts/ || true
+          exit "$EXIT_CODE"
+      - name: Publish Step Summary
+        if: always()
+        working-directory: 'generated_scripts'
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          rows = []
+          for path in sorted(glob.glob('artifacts/*.xml')):
+              try:
+                  raw = open(path, 'r', encoding='utf-8', errors='replace').read()
+                  if '<!DOCTYPE' in raw.upper() or '<!ENTITY' in raw.upper():
+                      continue
+                  root = ET.fromstring(raw)
+                  for tc in root.iter('testcase'):
+                      name = tc.attrib.get('name', 'test')
+                      failed = tc.find('failure') is not None or tc.find('error') is not None
+                      status = '❌ Failed' if failed else '✅ Passed'
+                      rows.append(f'| {name} | {status} | {tc.attrib.get("time", "0")}s |')
+              except Exception:
+                  pass
+          summary = os.environ.get('GITHUB_STEP_SUMMARY')
+          if summary:
+              with open(summary, 'a', encoding='utf-8') as out:
+                  out.write('### AI Automation Test Results\n\n| Test | Result | Duration |\n|---|---|---|\n')
+                  out.write('\n'.join(rows) if rows else '| (no XML test results) | — | — |')
+                  out.write('\n')
+          PY
+      - name: Upload Test Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-logs
+          path: 'generated_scripts/artifacts'
+          if-no-files-found: ignore
+          retention-days: 14
