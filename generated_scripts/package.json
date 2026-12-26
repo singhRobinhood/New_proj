@@ -1,0 +1,12 @@
+{
+  "name": "ai-automation-tests",
+  "version": "1.0.0",
+  "description": "AI generated test automation project",
+  "scripts": {
+    "test": "npx playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.47.0",
+    "typescript": "^5.5.4"
+  }
+}
