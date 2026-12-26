@@ -1,5 +1,7 @@
+
 *** Settings ***
 Library    SeleniumLibrary
+Library    OperatingSystem
 Suite Setup    Open Browser Headless    ${BASE_URL}
 Suite Teardown    Close All Browsers
 Test Teardown    Run Keyword If Test Failed    Capture Page Screenshot
@@ -10,26 +12,26 @@ ${BASE_URL}    https://rahulshettyacademy.com/AutomationPractice
 
 *** Test Cases ***
 Scenario Flow recorded_flow_on_rahulshettyacademy_com_20261226T184831_63eafbec
-    Wait Until Keyword Succeeds    15s    250ms    _Check When Ready    css=input[name="radioButton"][value="radio1"]
-    Smart Input Text    css=#autocomplete    ind
-    Smart Click    css=li.ui-menu-item:nth-of-type(2)
+    Wait Until Keyword Succeeds    15s    250ms    _Check When Ready    css:#dropdown-class-example
+    Smart Input Text    css=[placeholder='Type to Select Countries']    ind
+    Smart Click    css=[role='button']:has-text('India')
     Smart Select By Label    css=#dropdown-class-example    Option1
-    Wait Until Keyword Succeeds    15s    250ms    _Check When Ready    css=#checkBoxOption1
-    Wait Until Keyword Succeeds    15s    250ms    _Check When Ready    css=#checkBoxOption2
-    Smart Click    css=#openwindow
+    Wait Until Keyword Succeeds    15s    250ms    _Check When Ready    xpath=//input[@type='checkbox' and @value='Option1']
+    Wait Until Keyword Succeeds    15s    250ms    _Check When Ready    xpath=//input[@type='checkbox' and @value='Option2']
+    Smart Click    css=[role='button']:has-text('Open Window')
     Wait Until Keyword Succeeds    15s    250ms    Switch Window    NEW
     Run Keyword And Ignore Error    Wait For Page Ready
     Wait Until Location Contains    https://www.qaclickacademy.com/    15s
     Wait Until Keyword Succeeds    15s    250ms    Switch Window    MAIN
     Run Keyword And Ignore Error    Wait For Page Ready
-    Smart Click    css=#opentab
+    Smart Click    css=[role='link']:has-text('Open Tab')
     Wait Until Keyword Succeeds    15s    250ms    Switch Window    NEW
     Run Keyword And Ignore Error    Wait For Page Ready
     Wait Until Location Contains    https://www.qaclickacademy.com/    15s
     Wait Until Keyword Succeeds    15s    250ms    Switch Window    MAIN
     Run Keyword And Ignore Error    Wait For Page Ready
-    Smart Input Text    css=#name    akshay
-    Smart Click    css=#confirmbtn
+    Smart Input Text    css=[placeholder='Enter Your Name']    akshay
+    Smart Click    css=[role='button']:has-text('Confirm')
     Handle Alert    action=ACCEPT    timeout=15s
 
 *** Keywords ***
