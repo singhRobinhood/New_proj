@@ -47,6 +47,7 @@ jobs:
           cp pom.xml isolated_batch/
           IFS=',' read -r -a RAW_FILES <<< "${TEST_FILES}"
           CLASSES=()
+          VALID_FILES=()
           for f in "${RAW_FILES[@]}"; do
             f="$(echo "$f" | xargs)"
             [[ -n "$f" ]] || continue
@@ -54,13 +55,59 @@ jobs:
               echo "Rejected unsafe Java filename: $f" >&2
               exit 1
             fi
-            cp "$f" "isolated_batch/src/test/java/generated/$f"
-            cls="${f%.java}"
-            sed -i '/^package /d' "isolated_batch/src/test/java/generated/$f"
-            sed -i '1i package generated;' "isolated_batch/src/test/java/generated/$f"
-            sed -i "s|public class [A-Za-z0-9_]*|public class ${cls}|" "isolated_batch/src/test/java/generated/$f"
-            CLASSES+=("generated.${cls}")
+            VALID_FILES+=("$f")
           done
+          if [[ ${#VALID_FILES[@]} -eq 0 ]]; then echo 'No Java files provided'; exit 1; fi
+          while IFS=$'\t' read -r orig_f cls; do
+            [[ -n "$orig_f" ]] || continue
+            target="isolated_batch/src/test/java/generated/${cls}.java"
+            cp "$orig_f" "$target"
+            sed -i '/^package /d' "$target"
+            sed -i '1i package generated;' "$target"
+            sed -i "s|public class [A-Za-z0-9_]*|public class ${cls}|" "$target"
+            CLASSES+=("generated.${cls}")
+          done < <(python3 - "${VALID_FILES[@]}" <<'PY_JAVA_MAP'
+          import hashlib, os, re, sys
+          kw = set(['_', 'abstract', 'actions', 'afterall', 'aftereach', 'alert', 'assert', 'assertionerror', 'assertions', 'beforeall', 'beforeeach', 'boolean', 'break', 'by', 'byte', 'case', 'catch', 'char', 'chromedriver', 'chromeoptions', 'class', 'const', 'continue', 'default', 'do', 'double', 'duration', 'else', 'enum', 'exception', 'expectedconditions', 'extends', 'false', 'files', 'final', 'finally', 'float', 'for', 'goto', 'if', 'implements', 'import', 'instanceof', 'int', 'interface', 'javascriptexecutor', 'long', 'native', 'new', 'null', 'object', 'outputtype', 'package', 'path', 'private', 'protected', 'public', 'record', 'return', 'runtimeexception', 'sealed', 'select', 'short', 'static', 'strictfp', 'string', 'super', 'switch', 'synchronized', 'system', 'takescreenshot', 'test', 'this', 'thread', 'throw', 'throws', 'transient', 'true', 'try', 'var', 'void', 'volatile', 'webdriver', 'webdriverwait', 'webelement', 'while', 'yield'])
+          def san(raw, d=''):
+              b = os.path.basename(str(raw or '')).strip()
+              b = b[:-5] if b.lower().endswith('.java') else b
+              ps = [p for p in re.split(r'[^A-Za-z0-9]+', b) if p]
+              c = ''.join(p[0].upper() + p[1:] for p in ps) if ps else 'GeneratedFlow'
+              c = ('Flow' + c) if (not c or c[0].isdigit()) else c
+              c = ('Flow' + c[0].upper() + c[1:]) if c.lower() in kw else c
+              d = re.sub(r'[^A-Za-z0-9]+', '', d)
+              if d:
+                  c = (c[:-4] + d + 'Test') if (c.endswith('Test') and len(c) > 4) else (c + d)
+              if not c.endswith('Test'):
+                  c = c + 'Test'
+              if c.lower() in kw or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', c):
+                  c = 'FlowGeneratedTest'
+              return c
+          uniq = sorted({os.path.basename(a).strip() for a in sys.argv[1:] if a.strip()})
+          bm = {f: san(f) for f in uniq}
+          cnt = {}
+          for v in bm.values():
+              cnt[v] = cnt.get(v, 0) + 1
+          used = set()
+          out = {}
+          for f in uniq:
+              c = bm[f]
+              if cnt[c] > 1 or c in used:
+                  h = hashlib.sha1(f.encode('utf-8')).hexdigest()[:6].upper()
+                  c = san(f, 'H' + h)
+                  i = 2
+                  while c in used:
+                      c = san(f, 'H' + h + str(i))
+                      i += 1
+              used.add(c)
+              out[f] = c
+          for f in sys.argv[1:]:
+              b = os.path.basename(f).strip()
+              if b:
+                  print(b + '	' + out[b])
+          PY_JAVA_MAP
+          )
           if [[ ${#CLASSES[@]} -eq 0 ]]; then echo 'No Java files provided'; exit 1; fi
           TEST_EXPR="$(IFS=','; echo "${CLASSES[*]}")"
           EXIT_CODE=0
