@@ -39,7 +39,6 @@ jobs:
         env:
           TEST_FILES: ${{ inputs.testFiles }}
           SCRIPTS_DIR: generated_scripts
-          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
         run: |
           set -euo pipefail
           rm -rf artifacts isolated_batch run.log
